@@ -1,0 +1,64 @@
+sequenceDiagram
+    actor Client as Клієнт (Client)
+    participant UI as Web UI
+    participant Auth as AuthService
+    participant Cart as CartService
+    participant Orders as OrderService
+    participant Inventory as InventoryService
+    participant Repo as OrderRepository
+    participant Pay as PaymentGateway
+
+    Client->>UI: submitOrder(clientId, cartItems)
+    activate UI
+    UI->>Auth: validateUser(clientId)
+    activate Auth
+    Auth-->>UI: validUser / client
+    deactivate Auth
+    UI->>Cart: getItems(clientId)
+    activate Cart
+    Cart-->>UI: cartItems[]
+    deactivate Cart
+    UI->>Orders: submitOrder(clientId, cartItems)
+    activate Orders
+    Orders->>Orders: validateCart(cartItems)
+
+    loop Для кожної позиції кошика
+        Orders->>Inventory: checkAvailability(productId, quantity)
+        activate Inventory
+        Inventory-->>Orders: stockQuantity >= quantity
+        deactivate Inventory
+        Orders->>Inventory: reserveStock(productId, quantity)
+        activate Inventory
+        Inventory-->>Orders: reserved
+        deactivate Inventory
+    end
+
+    Orders->>Orders: calculateTotal(cartItems)
+    Orders->>Repo: createOrder(clientId, orderDate, totalAmount)
+    activate Repo
+    Repo-->>Orders: orderId, status = "очікує оплати"
+    deactivate Repo
+
+    loop Для кожного товару замовлення
+        Orders->>Repo: createOrderItem(orderId, productId, quantity, unitPrice)
+        activate Repo
+        Repo-->>Orders: orderItemCreated
+        deactivate Repo
+    end
+
+    Orders->>Pay: charge(orderId, totalAmount)
+    activate Pay
+    Pay-->>Orders: paymentApproved
+    deactivate Pay
+    Orders->>Inventory: consumeReservedStock(orderId)
+    activate Inventory
+    Inventory-->>Orders: stockUpdated
+    deactivate Inventory
+    Orders->>Repo: updateOrderStatus(orderId, "оплачено")
+    activate Repo
+    Repo-->>Orders: statusUpdated
+    deactivate Repo
+    Orders-->>UI: orderConfirmed(orderId, "оплачено")
+    deactivate Orders
+    UI-->>Client: Показати підтвердження замовлення
+    deactivate UI

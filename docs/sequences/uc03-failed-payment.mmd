@@ -1,0 +1,90 @@
+sequenceDiagram
+    actor Client as Клієнт (Client)
+    participant UI as Web UI
+    participant Orders as OrderService
+    participant Inventory as InventoryService
+    participant Repo as OrderRepository
+    participant Pay as PaymentGateway
+    participant Scheduler as RetryScheduler
+
+    Client->>UI: submitOrder(clientId, cartItems)
+    activate UI
+    UI->>Orders: submitOrder(clientId, cartItems)
+    activate Orders
+    Orders->>Inventory: reserveStock(cartItems)
+    activate Inventory
+    Inventory-->>Orders: reserved / reservedUntil
+    deactivate Inventory
+    Orders->>Repo: createOrder(clientId, totalAmount, "очікує оплати")
+    activate Repo
+    Repo-->>Orders: orderId
+    deactivate Repo
+    Orders->>Pay: charge(orderId, totalAmount, timeout=10s)
+    activate Pay
+    Pay-->>Orders: paymentDeclined | timeout
+    deactivate Pay
+    Orders->>Repo: updateOrderStatus(orderId, "очікує оплати")
+    activate Repo
+    Repo-->>Orders: statusUpdated
+    deactivate Repo
+    Orders->>Scheduler: startPaymentRetryWindow(orderId, 15m)
+    activate Scheduler
+    Scheduler-->>Orders: retryWindowStarted
+    deactivate Scheduler
+    Orders-->>UI: paymentPending(orderId, 15m)
+    deactivate Orders
+    UI-->>Client: Показати повторну оплату
+    deactivate UI
+
+    loop До успішної оплати або спливу 15 хвилин
+        Client->>UI: retryPayment(orderId)
+        activate UI
+        UI->>Orders: retryPayment(orderId)
+        activate Orders
+
+        alt Вікно 15 хвилин ще активне
+            Orders->>Pay: charge(orderId, totalAmount)
+            activate Pay
+            Pay-->>Orders: paymentApproved | paymentDeclined
+            deactivate Pay
+
+            alt Оплата схвалена
+                Orders->>Inventory: consumeReservedStock(orderId)
+                activate Inventory
+                Inventory-->>Orders: stockUpdated
+                deactivate Inventory
+                Orders->>Repo: updateOrderStatus(orderId, "оплачено")
+                activate Repo
+                Repo-->>Orders: statusUpdated
+                deactivate Repo
+                Orders-->>UI: orderPaid(orderId)
+                UI-->>Client: Оплата успішна
+            else Оплата відхилена
+                Orders-->>UI: retryAvailable(orderId)
+                UI-->>Client: Повторити протягом залишку вікна
+            end
+        else Вікно спливло
+            Orders-->>UI: retryExpired(orderId)
+            UI-->>Client: Вікно повторної оплати завершилось
+        end
+
+        deactivate Orders
+        deactivate UI
+    end
+
+    opt 15 хвилин сплили без успішної оплати
+        activate Scheduler
+        Scheduler->>Orders: expirePaymentWindow(orderId)
+        activate Orders
+        Orders->>Repo: updateOrderStatus(orderId, "скасовано")
+        activate Repo
+        Repo-->>Orders: statusUpdated
+        deactivate Repo
+        Orders->>Inventory: releaseReservedStock(orderId)
+        activate Inventory
+        Inventory-->>Orders: stockQuantityRestored
+        deactivate Inventory
+        Orders-->>Scheduler: reservationReleased
+        deactivate Orders
+        deactivate Scheduler
+    end
