@@ -5,3 +5,9 @@
 Текстова специфікація наведена у [spec.md](spec.md), а рішення щодо зв'язку замовлень і товарів пояснено в [ADR 001](docs/adr/001-order-item-association.md). ER-діаграма згенерована з декларативного джерела Mermaid [er-model.mmd](docs/er-model.mmd).
 
 ![ER-діаграма Gadget Zone](diagram.png)
+
+## Завдання 3
+
+- [Специфікація сценаріїв і sequence-діаграми UC-03](lab3/spec.md)
+- [Захист узгодження діаграм із ER-моделлю](lab3/DEFENSE.md)
+- [Mermaid-джерела sequence-діаграм](docs/sequences/)

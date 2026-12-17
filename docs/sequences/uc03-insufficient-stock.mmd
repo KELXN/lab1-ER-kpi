@@ -1,0 +1,36 @@
+sequenceDiagram
+    actor Client as Клієнт (Client)
+    participant UI as Web UI
+    participant Orders as OrderService
+    participant Inventory as InventoryService
+    participant Repo as OrderRepository
+
+    Client->>UI: submitOrder(clientId, cartItems)
+    activate UI
+    UI->>Orders: submitOrder(clientId, cartItems)
+    activate Orders
+
+    loop Для кожної позиції кошика
+        Orders->>Inventory: checkAvailability(productId, quantity)
+        activate Inventory
+        Inventory-->>Orders: availableQuantity
+        deactivate Inventory
+
+        alt stock_quantity >= quantity
+            Orders->>Inventory: reserveStock(productId, quantity)
+            activate Inventory
+            Inventory-->>Orders: reserved
+            deactivate Inventory
+        else stock_quantity < quantity
+            Orders->>Orders: rejectCheckout(productId, availableQuantity)
+        end
+    end
+
+    opt Знайдено недостатній залишок
+        Orders-->>UI: insufficientStock(productId, availableQuantity=1)
+    end
+
+    UI-->>Client: Показати «Наявно 1 шт.», блокувати оформлення
+    deactivate Orders
+    deactivate UI
+    Note over Repo: createOrder та createOrderItems не викликаються
